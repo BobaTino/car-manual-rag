@@ -56,7 +56,7 @@ def score_question(q, out) -> dict:
     right_manual = [h for h in hits if h.metadata["manual_id"] == q.get("manual_id")]
     row = {"id": q["id"], "question": q["question"], "answerable": q["answerable"], "category": q["category"],
            "labeled": is_labeled(q), "mode": out["mode"], "refused": _refused(out),
-           "best_score": hits[0].score if hits else 0.0, "detected": ",".join(out.get("detected", [])),
+           "best_score": max((h.score for h in hits), default=0.0), "detected": ",".join(out.get("detected", [])),
            "top_citation": hits[0].citation if hits else "", "answer": out["text"]}
     if not q["answerable"]:
         row["correct"] = row["refused"]
@@ -95,7 +95,8 @@ def sweep(rows, lo=0.0, hi=1.0, step=0.01) -> list:
     unc = [r for r in rows if not r["answerable"]]
     while t <= hi + 1e-9:
         def refused_at(r):
-            return r["mode"] in ("refused-unlisted-car", "refused-by-llm") or r["best_score"] < t
+            return r["mode"] in ("refused-unlisted-car", "refused-out-of-scope", "refused-by-llm") \
+                or r["best_score"] < t
         a_ok = sum(1 for r in ans if not refused_at(r) and r["hit_at_k"])
         false_ref = sum(1 for r in ans if refused_at(r))
         u_ok = sum(1 for r in unc if refused_at(r))
