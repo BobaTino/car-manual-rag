@@ -1,6 +1,6 @@
 # Everything the app needs, locally and on Streamlit Community Cloud.
 pymupdf>=1.24
-chromadb>=0.5
+chromadb==1.5.9   # pinned: the committed index in data/chroma is built with this version
 scikit-learn>=1.3
 streamlit>=1.50
 pandas>=2.0

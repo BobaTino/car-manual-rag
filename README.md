@@ -80,14 +80,15 @@ covers the host's old sqlite, and `.streamlit/config.toml` allows PDF uploads.
    APP_PASSWORD = "pick-something"   # optional, but stops strangers spending your API credits
    ```
 5. Click **Deploy**. The first build takes a few minutes.
-6. In the app, **Library tab → Set up everything**. It downloads the 12 manuals and indexes them (about 10 to 15
-   minutes). If a manufacturer's site blocks the server, open that manual's link, save the PDF, and upload it in
-   the "not downloaded" box, then click **Index new manuals**.
+6. Open the site. The 12 manual PDFs (`data/manuals/`) and the prebuilt search index (`data/chroma/`) are
+   committed to the repo, so the library is ready right away, with nothing to download or index.
 
-**Before a demo:** the server's disk is temporary. The app sleeps after 12 hours with no visitors, and a wake-up,
-reboot or new push starts with an empty library. Open the site about 30 minutes before presenting, run
-**Set up everything** if the sidebar shows fewer than 12 manuals, and run the Evaluate tab once so its charts are ready.
-Set a monthly spend limit in the Anthropic Console for the key you paste.
+**Keep the repo private.** The manuals are copyrighted by their manufacturers and are committed only for this
+coursework demo. The website itself can still be public.
+
+**Adding or changing a manual:** put the PDF in `data/manuals/<id>.pdf`, run `python -m rag.cli ingest`, and commit
+both `data/manuals/` and `data/chroma/`. Build the index with the `chromadb` version pinned in `requirements.txt`, or
+the website may not be able to open it. If it can't, the Library tab's **Index new manuals** rebuilds it on the server.
 
 ## The data: 12 official owner's manuals
 
@@ -106,7 +107,7 @@ Set a monthly spend limit in the Anthropic Console for the key you paste.
 | 2016 Chevrolet Equinox | contentdelivery.ext.gm.com (GM) |
 | 2024 Hyundai Elantra | ownersmanual.hyundai.com |
 
-Exact URLs are in `manuals.json`. The manuals are copyrighted by their manufacturers. They are used here for coursework only and are not committed to the repo (`data/` is in `.gitignore`).
+Exact URLs are in `manuals.json`. The manuals are copyrighted by their manufacturers. They are used here for coursework only and are committed to this private repo so the website starts ready.
 
 ## Architecture
 

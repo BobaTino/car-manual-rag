@@ -1,4 +1,6 @@
-data/
+# The manual PDFs (data/manuals) and the prebuilt index (data/chroma) are committed on purpose,
+# so the website starts with the library ready. The repo must stay private: the manuals are copyrighted.
+data/manuals/*.part
 .env
 __pycache__/
 .pytest_cache/
