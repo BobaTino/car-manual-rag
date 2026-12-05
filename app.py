@@ -14,7 +14,7 @@ from rag.embed import get_embedder
 from rag.ingest import ingest_manual
 from rag.parse import parse_pdf
 from rag.pipeline import ask
-from rag.store import get_collection, indexed_counts
+from rag.store import collection_id_on_disk, reset_clients, get_collection, indexed_counts
 
 st.set_page_config(page_title="Car Manual Q&A", page_icon="🚗", layout="wide")
 
@@ -57,7 +57,21 @@ def page_png(path, page, mtime):
 catalog = load_catalog()
 manuals = by_id(catalog)
 emb, col = resources()
-counts = indexed_counts(col)
+# A redeploy can replace data/chroma under the running app. The cached client then points at the old collection
+# (NotFoundError, or stale answers), so reopen the index once when the id on disk no longer matches.
+on_disk = collection_id_on_disk(emb)
+try:
+    if on_disk and on_disk != str(col.id):
+        raise LookupError("index replaced on disk")
+    counts = indexed_counts(col)
+except Exception as e:
+    if type(e).__name__ not in ("NotFoundError", "LookupError") or st.session_state.get("_index_reopened"):
+        raise
+    st.session_state._index_reopened = True
+    st.cache_resource.clear()
+    reset_clients()
+    st.rerun()
+st.session_state.pop("_index_reopened", None)
 
 # ---------------- sidebar ----------------
 with st.sidebar:
