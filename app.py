@@ -1,4 +1,5 @@
 """Car Manual Q&A Assistant: Streamlit app. Run with:  streamlit run app.py"""
+import hmac
 import os
 
 import pandas as pd
@@ -16,6 +17,18 @@ from rag.pipeline import ask
 from rag.store import get_collection, indexed_counts
 
 st.set_page_config(page_title="Car Manual Q&A", page_icon="🚗", layout="wide")
+
+# Optional password for the hosted site (APP_PASSWORD in .env or Streamlit secrets). Unset = open, as on a laptop.
+_password = os.getenv("APP_PASSWORD")
+if _password and not st.session_state.get("unlocked"):
+    st.title("🚗 Car Manual Q&A")
+    typed = st.text_input("Password", type="password")
+    if typed and hmac.compare_digest(typed, _password):
+        st.session_state.unlocked = True
+        st.rerun()
+    elif typed:
+        st.error("Wrong password.")
+    st.stop()
 
 
 @st.cache_resource(show_spinner="Loading the embedding model...")
@@ -66,7 +79,8 @@ with st.sidebar:
     st.divider()
     st.metric("Manuals indexed", f"{len(indexed)} / {len(catalog)}")
     st.metric("Chunks in ChromaDB", f"{sum(counts.values()):,}")
-    st.caption(f"Embedder: `{emb.name}` · LLM: `{config.CLAUDE_MODEL}`")
+    st.caption(f"Embedder: `{emb.name}`{f' ({emb.runtime})' if hasattr(emb, 'runtime') else ''} · "
+               f"LLM: `{config.CLAUDE_MODEL}`")
 
 tab_lib, tab_inspect, tab_ask, tab_eval = st.tabs(["📚 1. Library", "🔍 2. Inspect chunks", "💬 3. Ask",
                                                    "📊 4. Evaluate"])
@@ -85,18 +99,29 @@ with tab_lib:
                      "Chunks indexed": f"{counts[m.id]:,}" if counts.get(m.id) else "—"})
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
-    c1, c2, c3 = st.columns(3)
-    if c1.button("⬇️ Download missing manuals", width="stretch"):
+    def _download_missing():
         for m in [m for m in catalog if not m.downloaded]:
             bar = st.progress(0.0, text=f"Downloading {m.label}...")
             status = download_manual(m, progress=lambda f, b=bar, l=m.label: b.progress(min(f, 1.0), text=f"Downloading {l}..."))
             bar.progress(1.0, text=f"{m.label}: {status}")
-        st.rerun()
-    if c2.button("⚙️ Index new manuals", width="stretch", type="primary"):
+
+    def _index_new():
         for m in [m for m in catalog if m.downloaded and not counts.get(m.id)]:
             bar = st.progress(0.0, text=f"Indexing {m.label}...")
             s = ingest_manual(m, col, emb, progress=lambda f, b=bar, l=m.label: b.progress(f, text=f"Embedding {l}..."))
             bar.progress(1.0, text=f"{m.label}: {s['pages']} pages → {s['chunks']} chunks in {s['seconds']}s")
+
+    if len(counts) < len(catalog) and st.button("🚀 Set up everything: download missing manuals, then index them",
+                                                 type="primary", width="stretch"):
+        _download_missing()
+        _index_new()
+        st.rerun()
+    c1, c2, c3 = st.columns(3)
+    if c1.button("⬇️ Download missing manuals", width="stretch"):
+        _download_missing()
+        st.rerun()
+    if c2.button("⚙️ Index new manuals", width="stretch"):
+        _index_new()
         st.rerun()
     redo = c3.selectbox("Re-index one manual", ["—"] + [m.label for m in catalog if m.downloaded], label_visibility="collapsed")
     if redo != "—" and c3.button(f"Re-index {redo}", width="stretch"):
@@ -109,6 +134,19 @@ with tab_lib:
         with st.expander(f"{len(missing)} manual(s) not downloaded: manual links"):
             for m in missing:
                 st.markdown(f"- [{m.label} {m.doc}]({m.url}) → save as `data/manuals/{m.id}.pdf`")
+            st.markdown("**On the website**, where you can't save into `data/manuals`, upload the PDF here instead, "
+                        "then click **Index new manuals**.")
+            target = st.selectbox("Manual to upload", [m.label for m in missing])
+            up = st.file_uploader("Owner's manual PDF", type=["pdf"])
+            if up is not None and st.button("Save uploaded PDF"):
+                data = up.getvalue()
+                if not data.startswith(b"%PDF-"):
+                    st.error("That file isn't a PDF.")
+                else:
+                    m = next(m for m in missing if m.label == target)
+                    config.MANUALS_DIR.mkdir(parents=True, exist_ok=True)
+                    m.pdf_path.write_bytes(data)
+                    st.rerun()
 
 # ---------------- 2. inspect: parsing + chunk metadata ----------------
 with tab_inspect:
@@ -167,7 +205,8 @@ def render_answer(msg):
 
 with tab_ask:
     if not counts:
-        st.info("No manuals indexed yet. Use the Library tab to download and index them.")
+        st.info("No manuals indexed yet. In the Library tab, click **Set up everything** (about 10 to 15 minutes "
+                "the first time).")
     if "chat" not in st.session_state:
         st.session_state.chat = []
     if st.session_state.chat and st.button("Clear chat"):

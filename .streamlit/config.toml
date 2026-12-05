@@ -1,0 +1,6 @@
+[server]
+# Manual PDFs are 5 to 60 MB; allow uploading one when a manufacturer's site blocks the server's download.
+maxUploadSize = 200
+
+[theme]
+base = "light"

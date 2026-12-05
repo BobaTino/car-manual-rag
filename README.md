@@ -44,6 +44,9 @@ python -m rag.cli label                                      # add the true page
 python -m pytest -q                                          # 9 tests, no internet or API key needed
 ```
 
+Optional on a laptop: `pip install sentence-transformers` makes MiniLM run on PyTorch instead of ONNX. Same model,
+same index; the web host skips it because PyTorch is too large for the free tier.
+
 ### If a download fails
 
 Some manufacturer sites block scripted downloads or change links. The Library tab lists each missing
@@ -55,6 +58,36 @@ to `manuals.json`.
 
 Everything except the final answer-writing step runs locally for free. With no `ANTHROPIC_API_KEY` (or with the
 "Write answers with Claude" toggle off) the app shows the best-matching sentences from the top manual passage, with its citation.
+
+## Run it as a website (Streamlit Community Cloud, free)
+
+GitHub Pages only serves static files, so the Python app runs on **Streamlit Community Cloud**, which deploys
+straight from this GitHub repo and redeploys on every push. The repo is already set up for it: `requirements.txt`
+has no PyTorch (MiniLM runs through ChromaDB's built-in ONNX copy, same model and scores), `pysqlite3-binary`
+covers the host's old sqlite, and `.streamlit/config.toml` allows PDF uploads.
+
+1. **Push this folder to a GitHub repo** (public or private). `data/`, `.env` and secrets are git-ignored, so no
+   manuals or keys get committed.
+2. Go to [share.streamlit.io](https://share.streamlit.io), sign in with GitHub, and click **Create app** →
+   **Deploy a public app from GitHub**.
+   For a private repo, allow Streamlit to see private repos when GitHub asks. After deploying, click **Share** in
+   the app and switch it to public so classmates can open the link without a Streamlit account.
+3. Pick the repo and branch, set **Main file path** to `app.py` (or `car-manual-rag/app.py` if the app sits in a
+   subfolder), and choose a custom URL such as `car-manual-qa`.
+4. Open **Advanced settings**: Python **3.12**, and paste into **Secrets** (see `.streamlit/secrets.toml.example`):
+   ```toml
+   ANTHROPIC_API_KEY = "sk-ant-..."
+   APP_PASSWORD = "pick-something"   # optional, but stops strangers spending your API credits
+   ```
+5. Click **Deploy**. The first build takes a few minutes.
+6. In the app, **Library tab → Set up everything**. It downloads the 12 manuals and indexes them (about 10 to 15
+   minutes). If a manufacturer's site blocks the server, open that manual's link, save the PDF, and upload it in
+   the "not downloaded" box, then click **Index new manuals**.
+
+**Before a demo:** the server's disk is temporary. The app sleeps after 12 hours with no visitors, and a wake-up,
+reboot or new push starts with an empty library. Open the site about 30 minutes before presenting, run
+**Set up everything** if the sidebar shows fewer than 12 manuals, and run the Evaluate tab once so its charts are ready.
+Set a monthly spend limit in the Anthropic Console for the key you paste.
 
 ## The data: 12 official owner's manuals
 
@@ -97,7 +130,7 @@ ONLINE (Ask tab / rag.cli ask)
 | `rag/download.py` | Downloads PDFs, checks they really are PDFs |
 | `rag/parse.py` | PyMuPDF page-by-page text, header/footer removal, TOC section per page |
 | `rag/chunk.py` | Word-window chunks that never cross a page, plus metadata |
-| `rag/embed.py` | Embedder interface: MiniLM (default) or an offline hashing fallback |
+| `rag/embed.py` | Embedder interface: MiniLM (PyTorch or ONNX, default) or an offline hashing fallback |
 | `rag/store.py` | ChromaDB collection (cosine), add/upsert, counts |
 | `rag/ingest.py` | Runs parse, chunk, embed, store for each manual |
 | `rag/retrieve.py` | Vehicle detection, metadata-filtered search, relevance gate |
@@ -115,6 +148,7 @@ Put these in `.env` or your environment:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | (none) | Enables Claude-written answers |
+| `APP_PASSWORD` | (none) | If set, the app asks for this password first (use it on the public website) |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | Model for answers |
 | `EMBEDDER` | `minilm` | `hashing` = offline fallback, no model download |
 | `GATE_THRESHOLD` | 0.35 (minilm) | Below this best-match score, answer "I don't know". You can also tune it live with the slider in the sidebar. |
