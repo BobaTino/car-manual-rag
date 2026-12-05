@@ -3,7 +3,7 @@
 Ask a question about your car and get an answer from the official owner's manual, with the manual and
 page it came from. When the manuals don't cover it, the app says "I don't know" instead of guessing.
 
-Software Architecture course project · Week 2 build (adds the evaluation: 50-question test set, metrics vs. targets, threshold sweep).
+Software Architecture course project · Final build (adds the accuracy fixes: correct Camry manual, index pages skipped, synonyms + re-rank, scope check).
 
 ## Quick start (about 10 minutes, mostly downloads)
 
@@ -41,7 +41,7 @@ python -m rag.cli ask "What's my Altima's resale value?"      # should answer "I
 python -m rag.cli eval                                       # 50-question test set, free (no Claude calls)
 python -m rag.cli eval --llm                                 # same, with Claude writing the answers
 python -m rag.cli label                                      # add the true page + answer to each question
-python -m pytest -q                                          # 9 tests, no internet or API key needed
+python -m pytest -q                                          # 14 tests, no internet or API key needed
 ```
 
 Optional on a laptop: `pip install sentence-transformers` makes MiniLM run on PyTorch instead of ONNX. Same model,
@@ -95,7 +95,7 @@ the website may not be able to open it. If it can't, the Library tab's **Index n
 | Vehicle | Source |
 | --- | --- |
 | 2020 Honda Civic Sedan | techinfo.honda.com |
-| Toyota Camry Hybrid (OM06263U, likely 2025) | assets.sia.toyota.com |
+| Toyota Camry Hybrid (OM06293U, likely 2024) | toyota.ca |
 | 2014 Ford F-150 | fordservicecontent.com |
 | Tesla Model 3 (2024+, English) | tesla.com |
 | 2019 Mazda CX-5 | mazdausa.com |
@@ -129,14 +129,14 @@ ONLINE (Ask tab / rag.cli ask)
 | `rag/config.py` | All settings (chunk size, k, threshold, model), overridable by env vars |
 | `rag/catalog.py` | Loads `manuals.json` into `Manual` objects |
 | `rag/download.py` | Downloads PDFs, checks they really are PDFs |
-| `rag/parse.py` | PyMuPDF page-by-page text, header/footer removal, TOC section per page |
+| `rag/parse.py` | PyMuPDF page-by-page text, header/footer removal, TOC section per page, marks index/contents/cover pages so they aren't indexed |
 | `rag/chunk.py` | Word-window chunks that never cross a page, plus metadata |
 | `rag/embed.py` | Embedder interface: MiniLM (PyTorch or ONNX, default) or an offline hashing fallback |
 | `rag/store.py` | ChromaDB collection (cosine), add/upsert, counts |
 | `rag/ingest.py` | Runs parse, chunk, embed, store for each manual |
-| `rag/retrieve.py` | Vehicle detection, metadata-filtered search, relevance gate |
+| `rag/retrieve.py` | Vehicle detection, car-term synonyms, metadata-filtered search, keyword re-rank, relevance gate, scope check |
 | `rag/answer.py` | Claude prompt with numbered sources, citation parsing, extractive fallback |
-| `rag/pipeline.py` | `ask()`: unlisted-car check, retrieve, gate, answer. One path shared by the app, CLI and evaluation |
+| `rag/pipeline.py` | `ask()`: unlisted-car check, scope check, retrieve, gate, answer. One path shared by the app, CLI and evaluation |
 | `rag/evaluate.py` | Runs the test set, scores answers, citations and refusals, sweeps the threshold |
 | `evaluation/testset.json` | 40 answerable questions (all 12 manuals) + 10 the manuals don't cover |
 | `app.py` | Streamlit UI: Library, Inspect, Ask, Evaluate |
@@ -154,6 +154,7 @@ Put these in `.env` or your environment:
 | `EMBEDDER` | `minilm` | `hashing` = offline fallback, no model download |
 | `GATE_THRESHOLD` | 0.35 (minilm) | Below this best-match score, answer "I don't know". You can also tune it live with the slider in the sidebar. |
 | `TOP_K` | 5 | Chunks retrieved per question |
+| `RERANK_CANDIDATES` / `RERANK_WEIGHT` | 20 / 0.25 | Candidates fetched before the keyword re-rank, and how much keyword overlap counts |
 | `CHUNK_WORDS` / `CHUNK_OVERLAP` | 180 / 40 | Chunk size and overlap, in words (re-index after changing) |
 
 ## Evaluation (week 2)
@@ -179,3 +180,29 @@ labeled, its retrieval is scored by a topic keyword and it's left out of answer 
 **Threshold sweep.** The run stores each question's best-match score, then replays the gate at every
 threshold from 0.00 to 1.00 and recommends the one that gets the most questions right. In the app, click
 **Use recommended threshold** to apply it to the slider; to keep it, set `GATE_THRESHOLD` in `.env`.
+
+## Accuracy fixes (final week)
+
+The first real run (Nov 29) found four problems. Each fix below was scored on the same 50 questions
+(MiniLM, k = 5, threshold 0.35, Claude off, so answers are the extractive fallback):
+
+| Fix | Where | What it does |
+| --- | --- | --- |
+| Correct Camry manual | `manuals.json`, `data/manuals` | OM06263U was the navigation manual; now the Camry Hybrid owner's manual OM06293U. The 3 Camry questions are labeled. |
+| Skip index, contents and cover pages | `rag/parse.py`, `rag/chunk.py` | Pages full of dot leaders, the index, and near-empty covers aren't indexed, so they can't outrank the answer page. |
+| Synonyms + re-rank | `rag/retrieve.py` | Car terms get the manual's wording ("check engine light" → "malfunction indicator lamp"); the top 20 by meaning are re-ordered by keyword overlap. |
+| Second refusal check | `rag/retrieve.py`, `rag/pipeline.py` | Questions about price, insurance, buying, comparisons with other cars or places nearby are refused before searching. Claude, when on, still refuses when the excerpts don't answer. |
+
+| Metric | Nov 29 | After the fixes | Target |
+| --- | --- | --- | --- |
+| Answer accuracy | 35% | 57% | ≥ 80% |
+| Citation accuracy | 51% | 80% | ≥ 80% |
+| Correct refusals | 50% | 100% | ≥ 90% |
+| Top-1 page | 50% | 80% | |
+| Retrieval hit@5 | 92% | 95% | |
+| False refusals | 0% | 0% | |
+
+Caveats: the synonym list and the scope check's word list were written while looking at these 50 questions, so they
+fit them better than they would fit new ones. On 10 new off-topic questions the app (Claude off) refused 5; all 10 new
+answerable questions were answered. Answer accuracy is scored on the extractive fallback; run `python -m rag.cli eval --llm`
+with an API key to score Claude's answers.

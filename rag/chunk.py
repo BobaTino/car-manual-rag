@@ -1,6 +1,7 @@
 """Feature 3: split pages into overlapping word windows and tag each chunk with citation metadata.
 
-Chunks never cross a page boundary, so every chunk cites exactly one page.
+Chunks never cross a page boundary, so every chunk cites exactly one page. Index, table-of-contents and cover
+pages are skipped: they repeat every keyword next to a page number, so they used to outrank the real answer.
 """
 from dataclasses import dataclass
 
@@ -20,6 +21,8 @@ def chunk_pages(manual, pages, size=None, overlap=None) -> list:
     step = max(1, size - overlap)
     chunks = []
     for p in pages:
+        if getattr(p, "kind", "content") != "content":
+            continue
         words = p.text.split()
         for n, start in enumerate(range(0, max(1, len(words) - overlap), step)):
             piece = " ".join(words[start:start + size])

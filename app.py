@@ -171,6 +171,8 @@ with tab_inspect:
                 st.warning("No text on this page (cover or full-page image).")
             else:
                 st.markdown(f"**Section (from the PDF bookmarks):** {page.section or '—'}")
+                if page.kind != "content":
+                    st.info(f"Not indexed: this looks like a {page.kind} page (keywords and page numbers, no answers).")
                 st.markdown("**Cleaned text** (running headers, footers and page numbers removed)")
                 st.text_area("text", page.text, height=180, label_visibility="collapsed")
                 chunks = chunk_pages(m, [page])

@@ -5,7 +5,7 @@ Without an API key the app still works: it shows the best-matching manual passag
 import re
 
 from . import config
-from .retrieve import passes_gate
+from .retrieve import best_score, passes_gate
 
 IDK = "I don't know. The loaded manuals don't cover that."
 
@@ -54,9 +54,15 @@ def not_in_library(make) -> dict:
     return {"text": text, "mode": "refused-unlisted-car", "cited": [], "hits": [], "gate_score": 0.0}
 
 
-def answer(question, hits, embedder_name, use_llm=True) -> dict:
+def out_of_scope_answer(why) -> dict:
+    """The question asks for something no owner's manual covers: refuse before searching."""
+    text = f"I don't know. Owner's manuals don't cover {why} questions."
+    return {"text": text, "mode": "refused-out-of-scope", "cited": [], "hits": [], "gate_score": 0.0}
+
+
+def answer(question, hits, embedder_name, use_llm=True, query_text=None) -> dict:
     """Returns {text, mode, cited: [Hit], hits, gate_score}."""
-    top = hits[0].score if hits else 0.0
+    top = best_score(hits)
     if not passes_gate(hits, embedder_name):
         return {"text": IDK, "mode": "refused", "cited": [], "hits": hits, "gate_score": top}
     text, mode = None, "extractive"
@@ -67,7 +73,7 @@ def answer(question, hits, embedder_name, use_llm=True) -> dict:
         except Exception as e:  # no key, no network, rate limit: fall back rather than crash the demo
             print(f"[answer] Claude unavailable ({type(e).__name__}: {e}); using extractive mode")
     if not text:
-        text, mode = _extractive(question, hits), "extractive"
+        text, mode = _extractive(query_text or question, hits), "extractive"
     if text.startswith("I don't know"):
         return {"text": IDK, "mode": "refused-by-llm", "cited": [], "hits": hits, "gate_score": top}
     nums = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text) if 0 < int(n) <= len(hits)})
